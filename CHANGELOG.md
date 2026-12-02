@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [0.2.0] — 2026-12-02
 
 ### Added
-- `--sysctl`: the kernel settings to fix (only those reported as WARN) as an `/etc/sysctl.d/` file, each with the old value and the reason; tested in CI, including `sysctl -p` in a container.
+- `--sysctl`: the kernel settings to fix (only those reported as WARN) as an `/etc/sysctl.d/` file, each with the old value and the reason; tested in CI, including `sysctl -p` on the CI runner.
 
 ## [0.1.0] — 2026-11-24
 

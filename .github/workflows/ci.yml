@@ -68,11 +68,12 @@ jobs:
           if grep -v '^#' t.conf | grep -q .; then echo 'expected only comments'; exit 1; fi
           set +e; ./db_tuning_check.sh --json --sysctl; rc=$?; set -e
           [ "$rc" -eq 3 ]
-      - name: The --sysctl file loads with sysctl -p (as root, in a container)
+      - name: The --sysctl file loads with sysctl -p (as root, on the throwaway runner)
         run: |
           ./db_tuning_check.sh --sysroot tests/fixtures/defaults --sysctl > d.conf || true
-          docker run --rm --privileged -v "$PWD/d.conf:/d.conf:ro" rockylinux:9 \
-            bash -c 'sysctl -p /d.conf && test "$(sysctl -n vm.swappiness)" = 1'
+          sudo sysctl -p d.conf
+          [ "$(sysctl -n vm.swappiness)" = 1 ]
+          [ "$(sysctl -n vm.dirty_bytes)" = 1073741824 ]
 
   json:
     runs-on: ubuntu-latest
