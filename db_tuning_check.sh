@@ -27,6 +27,8 @@ Options:
       --sysroot DIR   read /proc, /sys and /etc under DIR instead of /
                       (a saved snapshot of another host, or test fixtures)
   -j, --json          print one JSON object instead of Markdown
+      --sysctl        print the kernel settings to fix as an /etc/sysctl.d/
+                      file instead of the report (review it, then install it)
   -h, --help          show this help and exit
   -V, --version       show the version and exit
 
@@ -49,11 +51,13 @@ SB=""
 MAX_CONN=100
 STORAGE=""
 JSON=0
+SYSCTL=0
 
 while [ $# -gt 0 ]; do
   case $1 in
     -h|--help)    usage; exit 0 ;;
     -j|--json)    JSON=1; shift ;;
+    --sysctl)     SYSCTL=1; shift ;;
     -V|--version) echo "$PROG $VERSION"; exit 0 ;;
     -u|--db-user|--sysroot|-s|--shared-buffers|-c|--max-connections|--storage)
       [ $# -ge 2 ] || die "$1 needs a value (see --help)"
@@ -77,6 +81,7 @@ done
 [ -n "$DB_USER" ] || die "--db-user must not be empty"
 [[ $MAX_CONN =~ ^[1-9][0-9]{0,5}$ ]] || die "--max-connections needs a number, e.g. 200"
 case $STORAGE in ""|ssd|hdd) ;; *) die "--storage must be ssd or hdd" ;; esac
+(( JSON && SYSCTL )) && die "--json and --sysctl cannot be used together"
 
 # to_bytes SIZE: PostgreSQL-style size (8GB, 512MB, 1TB, 64kB) to bytes.
 to_bytes() {
@@ -137,6 +142,18 @@ add() {
   r_sec+=("$1") r_name+=("$2") r_value+=("$3") r_status+=("$4") r_hint+=("$5")
 }
 
+# Kernel settings to fix, for --sysctl: one entry per sysctl key, last one wins.
+s_name=() s_value=() s_why=()
+
+# fix KEY VALUE WHY: suggest "KEY = VALUE" in the --sysctl output.
+fix() {
+  local i
+  for i in "${!s_name[@]}"; do
+    if [ "${s_name[i]}" = "$1" ]; then s_value[i]=$2 s_why[i]=$3; return; fi
+  done
+  s_name+=("$1") s_value+=("$2") s_why+=("$3")
+}
+
 # selected "a [b] c": the bracketed choice of a sysfs selector ("b").
 selected() {
   local s=$1
@@ -167,6 +184,7 @@ check_memory() {
       add "$sec" vm.swappiness "$v" OK "low: the kernel keeps database memory in RAM and drops page cache first"
     else
       add "$sec" vm.swappiness "$v" WARN "set vm.swappiness=1 in /etc/sysctl.d/: at $v the kernel swaps out database memory when the page cache grows"
+      fix vm.swappiness 1 "was $v: keep database memory in RAM, drop page cache first"
     fi
   else
     add "$sec" vm.swappiness "?" SKIP "cannot read /proc/sys/vm/swappiness"
@@ -181,8 +199,12 @@ check_memory() {
     (( dbb > 0 )) || val="background ${dbr} % = $(hb "$bg"), limit ${dr} % = $(hb "$fg")"
     if (( bg > 1024 * 1024 * 1024 || fg > 4 * 1024 * 1024 * 1024 )); then
       add "$sec" "vm.dirty_*" "$val" WARN "too much dirty data before write-back: checkpoints flush it in bursts that stall queries; set vm.dirty_background_bytes=268435456 and vm.dirty_bytes=1073741824"
+      fix vm.dirty_background_bytes 268435456 "was $val: start write-back at 256 MiB"
+      fix vm.dirty_bytes 1073741824 "block writers at 1 GiB of dirty data instead of a share of RAM"
     elif (( bg >= fg )); then
       add "$sec" "vm.dirty_*" "$val" WARN "the background threshold must be below the limit, or writers block without background flushing"
+      fix vm.dirty_background_bytes 268435456 "was $val: background write-back must start below the limit"
+      fix vm.dirty_bytes 1073741824 "limit above the background threshold"
     else
       add "$sec" "vm.dirty_*" "$val" OK "write-back starts early enough to avoid large I/O bursts"
     fi
@@ -236,11 +258,13 @@ check_hugepages_numa() {
     if (( total == 0 )); then
       if (( sb >= 8 * 1024 ** 3 )); then
         add "$sec" "Huge pages" "none reserved; $sbtxt" WARN "with large shared_buffers every backend's page tables cost a lot of RAM: set vm.nr_hugepages=$nr and huge_pages=try in postgresql.conf"
+        fix vm.nr_hugepages "$nr" "$sbtxt + 5 %; then set huge_pages=try in postgresql.conf"
       else
         add "$sec" "Huge pages" "none reserved; $sbtxt" OK "not needed below 8 GiB of shared_buffers; above that reserve vm.nr_hugepages"
       fi
     elif (( hp < need )); then
       add "$sec" "Huge pages" "$total x $(hb $(( size_kb * 1024 ))) = $(hb "$hp"); $sbtxt" WARN "fewer huge pages than shared_buffers + 5 %: PostgreSQL falls back to normal pages (huge_pages=try) or does not start (huge_pages=on); set vm.nr_hugepages=$nr"
+      fix vm.nr_hugepages "$nr" "was $total: $sbtxt + 5 %"
     else
       add "$sec" "Huge pages" "$total x $(hb $(( size_kb * 1024 ))) = $(hb "$hp"); $sbtxt" OK "enough huge pages for shared_buffers; set huge_pages=on in postgresql.conf to be sure they are used"
     fi
@@ -257,6 +281,7 @@ check_hugepages_numa() {
   elif zr=$(rd /proc/sys/vm/zone_reclaim_mode); then
     if (( zr != 0 )); then
       add "$sec" "NUMA" "$nodes nodes, vm.zone_reclaim_mode=$zr" WARN "set vm.zone_reclaim_mode=0: otherwise the kernel drops local page cache instead of using memory on the other node"
+      fix vm.zone_reclaim_mode 0 "was $zr on $nodes NUMA nodes: use the RAM of every node as cache"
     else
       add "$sec" "NUMA" "$nodes nodes, vm.zone_reclaim_mode=0" OK "the whole RAM is used as cache across nodes"
     fi
@@ -401,6 +426,7 @@ check_limits_cpu() {
       add "$sec" fs.file-max "$v" OK "the system-wide file limit is not a bottleneck"
     else
       add "$sec" fs.file-max "$v" WARN "system-wide limit below 65536: set fs.file-max=6553600 in /etc/sysctl.d/"
+      fix fs.file-max 6553600 "was $v: room for many connections and open table files"
     fi
   else
     add "$sec" fs.file-max "?" SKIP "cannot read /proc/sys/fs/file-max"
@@ -564,6 +590,33 @@ report_json() {
   done
   printf ']}\n'
 }
+
+# report_sysctl: the kernel settings to fix as an /etc/sysctl.d/ file.
+report_sysctl() {
+  local i
+  echo "# /etc/sysctl.d/90-database.conf - suggested by $PROG $VERSION for $host"
+  echo "#"
+  echo "# Only the kernel settings that the check reported as WARN. Review every line,"
+  echo "# then install it and load it without a reboot:"
+  echo "#   sudo install -m 0644 90-database.conf /etc/sysctl.d/ && sudo sysctl --system"
+  echo "# Other findings (THP, I/O scheduler, mount options, ulimits) are not sysctl"
+  echo "# settings: see the report for those."
+  if (( ${#s_name[@]} == 0 )); then
+    echo
+    echo "# Nothing to change: every sysctl setting checked is already fine."
+    return
+  fi
+  for i in "${!s_name[@]}"; do
+    echo
+    echo "# ${s_why[i]}"
+    echo "${s_name[i]} = ${s_value[i]}"
+  done
+}
+
+if (( SYSCTL )); then
+  report_sysctl
+  exit "$worst"
+fi
 
 if (( JSON )); then
   report_json

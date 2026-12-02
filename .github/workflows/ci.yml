@@ -52,6 +52,27 @@ jobs:
       - uses: actions/checkout@v4
       - name: Every fixture host gets the expected statuses and exit code
         run: tests/run-fixtures.sh
+      - name: --sysctl writes only the settings to fix, in sysctl.d syntax
+        run: |
+          set +e; ./db_tuning_check.sh --sysroot tests/fixtures/defaults --sysctl > d.conf; rc=$?; set -e
+          cat d.conf; [ "$rc" -eq 1 ]
+          grep -qx 'vm.swappiness = 1' d.conf
+          grep -qx 'vm.dirty_background_bytes = 268435456' d.conf
+          grep -qx 'vm.dirty_bytes = 1073741824' d.conf
+          grep -qx 'vm.zone_reclaim_mode = 0' d.conf
+          # every line is a comment, blank, or "key = number"
+          if grep -vE '^(#.*|$|[a-z_.]+ = [0-9]+)$' d.conf; then echo 'bad line'; exit 1; fi
+          set +e; ./db_tuning_check.sh --sysroot tests/fixtures/tuned --max-connections 300 --sysctl > t.conf; rc=$?; set -e
+          cat t.conf; [ "$rc" -eq 0 ]
+          grep -q '^# Nothing to change' t.conf
+          if grep -v '^#' t.conf | grep -q .; then echo 'expected only comments'; exit 1; fi
+          set +e; ./db_tuning_check.sh --json --sysctl; rc=$?; set -e
+          [ "$rc" -eq 3 ]
+      - name: The --sysctl file loads with sysctl -p (as root, in a container)
+        run: |
+          ./db_tuning_check.sh --sysroot tests/fixtures/defaults --sysctl > d.conf || true
+          docker run --rm --privileged -v "$PWD/d.conf:/d.conf:ro" rockylinux:9 \
+            bash -c 'sysctl -p /d.conf && test "$(sysctl -n vm.swappiness)" = 1'
 
   json:
     runs-on: ubuntu-latest

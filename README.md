@@ -35,6 +35,7 @@ Root is not required.
     --storage ssd|hdd       disk type for the planner settings (default: detected)
     --sysroot DIR           read /proc, /sys and /etc under DIR instead of /
 -j, --json                  one JSON object instead of Markdown
+    --sysctl                the kernel settings to fix, as an /etc/sysctl.d/ file
 -h, --help  -V, --version
 ```
 
@@ -113,6 +114,29 @@ reasoning:
 
 These are starting points for a server dedicated to PostgreSQL, not a substitute for measuring your
 own workload.
+
+## Fix the kernel settings: `--sysctl`
+
+`--sysctl` prints only the kernel settings that the check reported as WARN, as a file for
+`/etc/sysctl.d/`, each line with the old value and the reason. Nothing is applied for you:
+
+```bash
+./db_tuning_check.sh --sysctl > 90-database.conf
+less 90-database.conf                 # review every line
+sudo install -m 0644 90-database.conf /etc/sysctl.d/ && sudo sysctl --system
+```
+
+```ini
+# was 60: keep database memory in RAM, drop page cache first
+vm.swappiness = 1
+
+# was background 10 % = 1.6 GiB, limit 20 % = 3.1 GiB: start write-back at 256 MiB
+vm.dirty_background_bytes = 268435456
+```
+
+Covered: `vm.swappiness`, `vm.dirty_background_bytes` / `vm.dirty_bytes`, `vm.nr_hugepages`,
+`vm.zone_reclaim_mode`, `fs.file-max`. THP, I/O scheduler, mount options and ulimits are not sysctl
+settings; the report explains how to fix those. CI loads the generated file with `sysctl -p`.
 
 ## Check another host, or a snapshot
 

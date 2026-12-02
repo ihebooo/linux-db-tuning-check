@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `--sysctl`: the kernel settings to fix (only those reported as WARN) as an `/etc/sysctl.d/` file, each with the old value and the reason; tested in CI, including `sysctl -p` in a container.
+
 ## [0.1.0] — 2026-11-24
 
 First release.
