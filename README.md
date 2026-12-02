@@ -16,7 +16,7 @@ monitoring check. It never changes a setting.
 ## Quick start
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/ihebooo/linux-db-tuning-check/v0.1.0/db_tuning_check.sh
+curl -fsSLO https://raw.githubusercontent.com/ihebooo/linux-db-tuning-check/v0.2.0/db_tuning_check.sh
 chmod +x db_tuning_check.sh
 ./db_tuning_check.sh                       # Markdown report on stdout
 ./db_tuning_check.sh -s 16GB -c 300        # with your planned shared_buffers and max_connections

@@ -1,6 +1,6 @@
 {
   "tool": "db_tuning_check",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "host": "db-defaults",
   "os": "Rocky Linux 9.4 (Blue Onyx)",
   "kernel": "5.14.0-427.el9.x86_64",

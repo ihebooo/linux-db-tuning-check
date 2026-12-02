@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] — 2026-12-02
 
 ### Added
 - `--sysctl`: the kernel settings to fix (only those reported as WARN) as an `/etc/sysctl.d/` file, each with the old value and the reason; tested in CI, including `sysctl -p` in a container.
@@ -23,4 +23,5 @@ First release.
 - `--sysroot` to check a snapshot of another host; fixture hosts and `tests/run-fixtures.sh`.
 - CI: ShellCheck, fixtures, JSON, and real runs on Rocky Linux 9, Ubuntu 24.04 and Debian 12.
 
+[0.2.0]: https://github.com/ihebooo/linux-db-tuning-check/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ihebooo/linux-db-tuning-check/releases/tag/v0.1.0

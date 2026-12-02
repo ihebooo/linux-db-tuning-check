@@ -69,7 +69,7 @@ Measure and adjust; they are not a substitute for load testing.
 | max_connections | 100 | more than 4 x CPUs (32) busy at once only queue for CPU: if most connections are active, put a pooler such as PgBouncer in front |
 
 ```ini
-# postgresql.conf — suggested by db_tuning_check.sh 0.1.0 for db-defaults
+# postgresql.conf — suggested by db_tuning_check.sh 0.2.0 for db-defaults
 shared_buffers                   = 3840MB
 effective_cache_size             = 11GB
 maintenance_work_mem             = 995MB
